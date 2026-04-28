@@ -38,6 +38,47 @@ const HELPER_UID = sql`
   GRANT EXECUTE ON FUNCTION public.current_app_user_id() TO authenticated, anon;
 `;
 
+// SECURITY DEFINER membership lookups -- bypass RLS to avoid recursive
+// policy evaluation when joining work_orders <-> stages.
+const HELPER_BILL_HAS_STATUS = sql`
+  CREATE OR REPLACE FUNCTION public.bill_has_stage_status(_wo_id integer, _statuses text[])
+  RETURNS boolean AS $$
+    SELECT EXISTS (
+      SELECT 1 FROM public.stages s
+      WHERE s.work_order_id = _wo_id AND s.status::text = ANY(_statuses)
+    );
+  $$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+  GRANT EXECUTE ON FUNCTION public.bill_has_stage_status(integer, text[]) TO authenticated, anon;
+`;
+
+const HELPER_STAGE_OWNED_BY_APP_USER = sql`
+  CREATE OR REPLACE FUNCTION public.stage_owned_by_app_user(_stage_id integer, _user_id uuid)
+  RETURNS boolean AS $$
+    SELECT EXISTS (
+      SELECT 1 FROM public.stages s
+      JOIN public.work_orders wo ON wo.id = s.work_order_id
+      WHERE s.id = _stage_id AND wo.created_by = _user_id
+    );
+  $$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+  GRANT EXECUTE ON FUNCTION public.stage_owned_by_app_user(integer, uuid) TO authenticated, anon;
+`;
+
+const HELPER_STAGE_STATUS = sql`
+  CREATE OR REPLACE FUNCTION public.stage_status(_stage_id integer)
+  RETURNS text AS $$
+    SELECT s.status::text FROM public.stages s WHERE s.id = _stage_id;
+  $$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+  GRANT EXECUTE ON FUNCTION public.stage_status(integer) TO authenticated, anon;
+`;
+
+const HELPER_BILL_OWNER = sql`
+  CREATE OR REPLACE FUNCTION public.bill_owner(_wo_id integer)
+  RETURNS uuid AS $$
+    SELECT created_by FROM public.work_orders WHERE id = _wo_id;
+  $$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+  GRANT EXECUTE ON FUNCTION public.bill_owner(integer) TO authenticated, anon;
+`;
+
 type Policy = { table: string; name: string; sql: string };
 
 const POLICIES: Policy[] = [
@@ -112,9 +153,11 @@ const POLICIES: Policy[] = [
       WITH CHECK (public.current_app_role() IN ('superadmin','admin'));`,
   },
   // ---- work_orders / bills
-  // Read matrix:
-  //   superadmin/admin/tmills/chairman: all
-  //   alampatti: only own (created_by = self)
+  // Read matrix (mirrors src/lib/authz.ts billScopeSql / canReadBill):
+  //   superadmin / admin: all
+  //   alampatti:          rows where created_by = self
+  //   tmills:             rows with EXISTS stage in queue statuses
+  //   chairman:           rows with EXISTS stage in (approved, completed)
   {
     table: "work_orders",
     name: "work_orders_role_select",
@@ -122,9 +165,17 @@ const POLICIES: Policy[] = [
       CREATE POLICY work_orders_role_select ON public.work_orders
         FOR SELECT TO authenticated
         USING (
-          public.current_app_role() IN ('superadmin','admin','tmills','chairman')
+          public.current_app_role() IN ('superadmin','admin')
           OR (public.current_app_role() = 'alampatti'
               AND created_by = public.current_app_user_id())
+          OR (public.current_app_role() = 'tmills'
+              AND public.bill_has_stage_status(
+                    work_orders.id,
+                    ARRAY['pending','in_progress','submitted','suggested','returned']))
+          OR (public.current_app_role() = 'chairman'
+              AND public.bill_has_stage_status(
+                    work_orders.id,
+                    ARRAY['approved','completed']))
         );
     `,
   },
@@ -173,15 +224,11 @@ const POLICIES: Policy[] = [
         USING (
           public.current_app_role() IN ('superadmin','admin')
           OR (public.current_app_role() = 'chairman'
-              AND status IN ('approved','completed'))
+              AND status::text IN ('approved','completed'))
           OR (public.current_app_role() = 'tmills'
-              AND status IN ('pending','in_progress','submitted','suggested','returned'))
+              AND status::text IN ('pending','in_progress','submitted','suggested','returned'))
           OR (public.current_app_role() = 'alampatti'
-              AND EXISTS (
-                SELECT 1 FROM public.work_orders wo
-                WHERE wo.id = stages.work_order_id
-                  AND wo.created_by = public.current_app_user_id()
-              ))
+              AND public.bill_owner(stages.work_order_id) = public.current_app_user_id())
         );
     `,
   },
@@ -197,7 +244,7 @@ const POLICIES: Policy[] = [
         WITH CHECK (public.current_app_role() IN ('superadmin','admin'));
     `,
   },
-  // ---- approvals: visible alongside the stage you can see
+  // ---- approvals: visible alongside the stage you can see (mirrors authz.ts)
   {
     table: "approvals",
     name: "approvals_role_select",
@@ -205,18 +252,17 @@ const POLICIES: Policy[] = [
       CREATE POLICY approvals_role_select ON public.approvals
         FOR SELECT TO authenticated
         USING (
-          public.current_app_role() IN ('superadmin','admin','tmills','chairman')
+          public.current_app_role() IN ('superadmin','admin')
           OR (public.current_app_role() = 'alampatti'
-              AND EXISTS (
-                SELECT 1 FROM public.stages s
-                JOIN public.work_orders wo ON wo.id = s.work_order_id
-                WHERE s.id = approvals.stage_id
-                  AND wo.created_by = public.current_app_user_id()
-              ))
+              AND public.stage_owned_by_app_user(approvals.stage_id, public.current_app_user_id()))
+          OR (public.current_app_role() = 'tmills'
+              AND public.stage_status(approvals.stage_id) = ANY(ARRAY['pending','in_progress','submitted','suggested','returned']))
+          OR (public.current_app_role() = 'chairman'
+              AND public.stage_status(approvals.stage_id) = ANY(ARRAY['approved','completed']))
         );
     `,
   },
-  // ---- attachments
+  // ---- attachments: scoped to the visible stage (mirrors authz.ts)
   {
     table: "attachments",
     name: "attachments_role_select",
@@ -224,14 +270,13 @@ const POLICIES: Policy[] = [
       CREATE POLICY attachments_role_select ON public.attachments
         FOR SELECT TO authenticated
         USING (
-          public.current_app_role() IN ('superadmin','admin','tmills','chairman')
+          public.current_app_role() IN ('superadmin','admin')
           OR (public.current_app_role() = 'alampatti'
-              AND EXISTS (
-                SELECT 1 FROM public.stages s
-                JOIN public.work_orders wo ON wo.id = s.work_order_id
-                WHERE s.id = attachments.stage_id
-                  AND wo.created_by = public.current_app_user_id()
-              ))
+              AND public.stage_owned_by_app_user(attachments.stage_id, public.current_app_user_id()))
+          OR (public.current_app_role() = 'tmills'
+              AND public.stage_status(attachments.stage_id) = ANY(ARRAY['pending','in_progress','submitted','suggested','returned']))
+          OR (public.current_app_role() = 'chairman'
+              AND public.stage_status(attachments.stage_id) = ANY(ARRAY['approved','completed']))
         );
     `,
   },
@@ -250,7 +295,11 @@ const POLICIES: Policy[] = [
 async function main() {
   await db.execute(HELPER_FN);
   await db.execute(HELPER_UID);
-  console.log("created/updated current_app_role() and current_app_user_id()");
+  await db.execute(HELPER_BILL_HAS_STATUS);
+  await db.execute(HELPER_STAGE_OWNED_BY_APP_USER);
+  await db.execute(HELPER_STAGE_STATUS);
+  await db.execute(HELPER_BILL_OWNER);
+  console.log("created/updated SECURITY DEFINER policy helpers");
 
   for (const t of TABLES) {
     await db.execute(sql.raw(`ALTER TABLE "${t}" ENABLE ROW LEVEL SECURITY;`));
