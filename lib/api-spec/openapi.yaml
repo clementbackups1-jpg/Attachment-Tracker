@@ -74,6 +74,16 @@ paths:
               schema: { $ref: "#/components/schemas/User" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: Sign the current Supabase session out (revokes the bearer token)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Logged out }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /users:
     get:
       operationId: listUsers
@@ -522,8 +532,13 @@ paths:
     get:
       operationId: analyticsSummary
       tags: [analytics]
-      summary: Cumulative bill/value/quantity totals
+      summary: Cumulative bill/value/quantity totals with aging
       security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/AnalyticsFrom"
+        - $ref: "#/components/parameters/AnalyticsTo"
+        - $ref: "#/components/parameters/AnalyticsVendorId"
+        - $ref: "#/components/parameters/AnalyticsStageId"
       responses:
         "200":
           description: Summary
@@ -541,6 +556,10 @@ paths:
         - in: query
           name: bucket
           schema: { type: string, enum: [week, month], default: month }
+        - $ref: "#/components/parameters/AnalyticsFrom"
+        - $ref: "#/components/parameters/AnalyticsTo"
+        - $ref: "#/components/parameters/AnalyticsVendorId"
+        - $ref: "#/components/parameters/AnalyticsStageId"
       responses:
         "200":
           description: Timeseries
@@ -554,8 +573,12 @@ paths:
     get:
       operationId: analyticsVendors
       tags: [analytics]
-      summary: Bill totals grouped by current vendor
+      summary: Per-vendor rollup with aging
       security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/AnalyticsFrom"
+        - $ref: "#/components/parameters/AnalyticsTo"
+        - $ref: "#/components/parameters/AnalyticsStageId"
       responses:
         "200":
           description: Per-vendor analytics
@@ -569,8 +592,12 @@ paths:
     get:
       operationId: analyticsStages
       tags: [analytics]
-      summary: Bill totals grouped by stage master
+      summary: Per-stage rollup with aging
       security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/AnalyticsFrom"
+        - $ref: "#/components/parameters/AnalyticsTo"
+        - $ref: "#/components/parameters/AnalyticsVendorId"
       responses:
         "200":
           description: Per-stage analytics
@@ -637,6 +664,25 @@ components:
       name: id
       required: true
       schema: { type: string, format: uuid }
+    AnalyticsFrom:
+      in: query
+      name: from
+      schema: { type: string, format: date-time }
+      description: Start of range, inclusive (work_orders.created_at).
+    AnalyticsTo:
+      in: query
+      name: to
+      schema: { type: string, format: date-time }
+      description: End of range, exclusive (work_orders.created_at).
+    AnalyticsVendorId:
+      in: query
+      name: vendorId
+      schema: { type: integer, minimum: 1 }
+    AnalyticsStageId:
+      in: query
+      name: stageId
+      schema: { type: integer, minimum: 1 }
+      description: Filter by stage_master.id.
 
   responses:
     BadRequest:
@@ -991,9 +1037,26 @@ components:
         totalBills: { type: integer }
         activeBills: { type: integer }
         completedBills: { type: integer }
+        approvedStages: { type: integer }
+        returnedStages: { type: integer }
         totalEstimate: { type: string }
         totalQuantity: { type: string }
-      required: [totalBills, activeBills, completedBills, totalEstimate, totalQuantity]
+        avgInspectionDays:
+          type: ["number", "null"]
+          description: Average days between stage created_at and closed_at for completed stages.
+        oldestPendingDays:
+          type: ["number", "null"]
+          description: Maximum age in days of an open (non-final) stage.
+      required:
+        [
+          totalBills,
+          activeBills,
+          completedBills,
+          approvedStages,
+          returnedStages,
+          totalEstimate,
+          totalQuantity,
+        ]
 
     TimeseriesPoint:
       type: object
@@ -1010,9 +1073,22 @@ components:
         vendorId: { type: integer }
         vendorName: { type: string }
         bills: { type: integer }
+        approvedStages: { type: integer }
+        returnedStages: { type: integer }
         totalEstimate: { type: string }
         totalQuantity: { type: string }
-      required: [vendorId, vendorName, bills, totalEstimate, totalQuantity]
+        avgInspectionDays: { type: ["number", "null"] }
+        oldestPendingDays: { type: ["number", "null"] }
+      required:
+        [
+          vendorId,
+          vendorName,
+          bills,
+          approvedStages,
+          returnedStages,
+          totalEstimate,
+          totalQuantity,
+        ]
 
     StageAnalytics:
       type: object
@@ -1020,9 +1096,22 @@ components:
         stageMasterId: { type: integer }
         stageName: { type: string }
         bills: { type: integer }
+        approvedStages: { type: integer }
+        returnedStages: { type: integer }
         totalEstimate: { type: string }
         totalQuantity: { type: string }
-      required: [stageMasterId, stageName, bills, totalEstimate, totalQuantity]
+        avgInspectionDays: { type: ["number", "null"] }
+        oldestPendingDays: { type: ["number", "null"] }
+      required:
+        [
+          stageMasterId,
+          stageName,
+          bills,
+          approvedStages,
+          returnedStages,
+          totalEstimate,
+          totalQuantity,
+        ]
 
     ActivityItem:
       type: object

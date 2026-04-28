@@ -19,8 +19,11 @@ import type {
 import type {
   ActivityItem,
   AnalyticsRecentActivityParams,
+  AnalyticsStagesParams,
   AnalyticsSummary,
+  AnalyticsSummaryParams,
   AnalyticsTimeseriesParams,
+  AnalyticsVendorsParams,
   Attachment,
   AuthSession,
   BadRequestResponse,
@@ -292,6 +295,85 @@ export function useGetMe<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Sign the current Supabase session out (revokes the bearer token)
+ */
+export const getLogoutUrl = () => {
+  return `/api/auth/logout`;
+};
+
+export const logout = async (options?: RequestInit): Promise<void> => {
+  return customFetch<void>(getLogoutUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getLogoutMutationOptions = <
+  TError = ErrorType<UnauthorizedResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof logout>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof logout>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["logout"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof logout>>,
+    void
+  > = () => {
+    return logout(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type LogoutMutationResult = NonNullable<
+  Awaited<ReturnType<typeof logout>>
+>;
+
+export type LogoutMutationError = ErrorType<UnauthorizedResponse>;
+
+/**
+ * @summary Sign the current Supabase session out (revokes the bearer token)
+ */
+export const useLogout = <
+  TError = ErrorType<UnauthorizedResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof logout>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof logout>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getLogoutMutationOptions(options));
+};
 
 /**
  * @summary List users (superadmin only)
@@ -2491,43 +2573,62 @@ export const useDeleteAttachment = <
 };
 
 /**
- * @summary Cumulative bill/value/quantity totals
+ * @summary Cumulative bill/value/quantity totals with aging
  */
-export const getAnalyticsSummaryUrl = () => {
-  return `/api/analytics/summary`;
+export const getAnalyticsSummaryUrl = (params?: AnalyticsSummaryParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/analytics/summary?${stringifiedParams}`
+    : `/api/analytics/summary`;
 };
 
 export const analyticsSummary = async (
+  params?: AnalyticsSummaryParams,
   options?: RequestInit,
 ): Promise<AnalyticsSummary> => {
-  return customFetch<AnalyticsSummary>(getAnalyticsSummaryUrl(), {
+  return customFetch<AnalyticsSummary>(getAnalyticsSummaryUrl(params), {
     ...options,
     method: "GET",
   });
 };
 
-export const getAnalyticsSummaryQueryKey = () => {
-  return [`/api/analytics/summary`] as const;
+export const getAnalyticsSummaryQueryKey = (
+  params?: AnalyticsSummaryParams,
+) => {
+  return [`/api/analytics/summary`, ...(params ? [params] : [])] as const;
 };
 
 export const getAnalyticsSummaryQueryOptions = <
   TData = Awaited<ReturnType<typeof analyticsSummary>>,
   TError = ErrorType<unknown>,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof analyticsSummary>>,
-    TError,
-    TData
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}) => {
+>(
+  params?: AnalyticsSummaryParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof analyticsSummary>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getAnalyticsSummaryQueryKey();
+  const queryKey =
+    queryOptions?.queryKey ?? getAnalyticsSummaryQueryKey(params);
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof analyticsSummary>>
-  > = ({ signal }) => analyticsSummary({ signal, ...requestOptions });
+  > = ({ signal }) => analyticsSummary(params, { signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof analyticsSummary>>,
@@ -2542,21 +2643,24 @@ export type AnalyticsSummaryQueryResult = NonNullable<
 export type AnalyticsSummaryQueryError = ErrorType<unknown>;
 
 /**
- * @summary Cumulative bill/value/quantity totals
+ * @summary Cumulative bill/value/quantity totals with aging
  */
 
 export function useAnalyticsSummary<
   TData = Awaited<ReturnType<typeof analyticsSummary>>,
   TError = ErrorType<unknown>,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof analyticsSummary>>,
-    TError,
-    TData
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-  const queryOptions = getAnalyticsSummaryQueryOptions(options);
+>(
+  params?: AnalyticsSummaryParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof analyticsSummary>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getAnalyticsSummaryQueryOptions(params, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;
@@ -2666,43 +2770,62 @@ export function useAnalyticsTimeseries<
 }
 
 /**
- * @summary Bill totals grouped by current vendor
+ * @summary Per-vendor rollup with aging
  */
-export const getAnalyticsVendorsUrl = () => {
-  return `/api/analytics/vendors`;
+export const getAnalyticsVendorsUrl = (params?: AnalyticsVendorsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/analytics/vendors?${stringifiedParams}`
+    : `/api/analytics/vendors`;
 };
 
 export const analyticsVendors = async (
+  params?: AnalyticsVendorsParams,
   options?: RequestInit,
 ): Promise<VendorAnalytics[]> => {
-  return customFetch<VendorAnalytics[]>(getAnalyticsVendorsUrl(), {
+  return customFetch<VendorAnalytics[]>(getAnalyticsVendorsUrl(params), {
     ...options,
     method: "GET",
   });
 };
 
-export const getAnalyticsVendorsQueryKey = () => {
-  return [`/api/analytics/vendors`] as const;
+export const getAnalyticsVendorsQueryKey = (
+  params?: AnalyticsVendorsParams,
+) => {
+  return [`/api/analytics/vendors`, ...(params ? [params] : [])] as const;
 };
 
 export const getAnalyticsVendorsQueryOptions = <
   TData = Awaited<ReturnType<typeof analyticsVendors>>,
   TError = ErrorType<unknown>,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof analyticsVendors>>,
-    TError,
-    TData
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}) => {
+>(
+  params?: AnalyticsVendorsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof analyticsVendors>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getAnalyticsVendorsQueryKey();
+  const queryKey =
+    queryOptions?.queryKey ?? getAnalyticsVendorsQueryKey(params);
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof analyticsVendors>>
-  > = ({ signal }) => analyticsVendors({ signal, ...requestOptions });
+  > = ({ signal }) => analyticsVendors(params, { signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof analyticsVendors>>,
@@ -2717,21 +2840,24 @@ export type AnalyticsVendorsQueryResult = NonNullable<
 export type AnalyticsVendorsQueryError = ErrorType<unknown>;
 
 /**
- * @summary Bill totals grouped by current vendor
+ * @summary Per-vendor rollup with aging
  */
 
 export function useAnalyticsVendors<
   TData = Awaited<ReturnType<typeof analyticsVendors>>,
   TError = ErrorType<unknown>,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof analyticsVendors>>,
-    TError,
-    TData
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-  const queryOptions = getAnalyticsVendorsQueryOptions(options);
+>(
+  params?: AnalyticsVendorsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof analyticsVendors>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getAnalyticsVendorsQueryOptions(params, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;
@@ -2741,43 +2867,59 @@ export function useAnalyticsVendors<
 }
 
 /**
- * @summary Bill totals grouped by stage master
+ * @summary Per-stage rollup with aging
  */
-export const getAnalyticsStagesUrl = () => {
-  return `/api/analytics/stages`;
+export const getAnalyticsStagesUrl = (params?: AnalyticsStagesParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/analytics/stages?${stringifiedParams}`
+    : `/api/analytics/stages`;
 };
 
 export const analyticsStages = async (
+  params?: AnalyticsStagesParams,
   options?: RequestInit,
 ): Promise<StageAnalytics[]> => {
-  return customFetch<StageAnalytics[]>(getAnalyticsStagesUrl(), {
+  return customFetch<StageAnalytics[]>(getAnalyticsStagesUrl(params), {
     ...options,
     method: "GET",
   });
 };
 
-export const getAnalyticsStagesQueryKey = () => {
-  return [`/api/analytics/stages`] as const;
+export const getAnalyticsStagesQueryKey = (params?: AnalyticsStagesParams) => {
+  return [`/api/analytics/stages`, ...(params ? [params] : [])] as const;
 };
 
 export const getAnalyticsStagesQueryOptions = <
   TData = Awaited<ReturnType<typeof analyticsStages>>,
   TError = ErrorType<unknown>,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof analyticsStages>>,
-    TError,
-    TData
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}) => {
+>(
+  params?: AnalyticsStagesParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof analyticsStages>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getAnalyticsStagesQueryKey();
+  const queryKey = queryOptions?.queryKey ?? getAnalyticsStagesQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof analyticsStages>>> = ({
     signal,
-  }) => analyticsStages({ signal, ...requestOptions });
+  }) => analyticsStages(params, { signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof analyticsStages>>,
@@ -2792,21 +2934,24 @@ export type AnalyticsStagesQueryResult = NonNullable<
 export type AnalyticsStagesQueryError = ErrorType<unknown>;
 
 /**
- * @summary Bill totals grouped by stage master
+ * @summary Per-stage rollup with aging
  */
 
 export function useAnalyticsStages<
   TData = Awaited<ReturnType<typeof analyticsStages>>,
   TError = ErrorType<unknown>,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof analyticsStages>>,
-    TError,
-    TData
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-  const queryOptions = getAnalyticsStagesQueryOptions(options);
+>(
+  params?: AnalyticsStagesParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof analyticsStages>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getAnalyticsStagesQueryOptions(params, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

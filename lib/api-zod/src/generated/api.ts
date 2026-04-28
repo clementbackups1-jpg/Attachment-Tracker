@@ -807,14 +807,44 @@ export const DeleteAttachmentParams = zod.object({
 });
 
 /**
- * @summary Cumulative bill/value/quantity totals
+ * @summary Cumulative bill/value/quantity totals with aging
  */
+
+export const AnalyticsSummaryQueryParams = zod.object({
+  from: zod
+    .date()
+    .optional()
+    .describe("Start of range, inclusive (work_orders.created_at)."),
+  to: zod
+    .date()
+    .optional()
+    .describe("End of range, exclusive (work_orders.created_at)."),
+  vendorId: zod.coerce.number().min(1).optional(),
+  stageId: zod.coerce
+    .number()
+    .min(1)
+    .optional()
+    .describe("Filter by stage_master.id."),
+});
+
 export const AnalyticsSummaryResponse = zod.object({
   totalBills: zod.number(),
   activeBills: zod.number(),
   completedBills: zod.number(),
+  approvedStages: zod.number(),
+  returnedStages: zod.number(),
   totalEstimate: zod.string(),
   totalQuantity: zod.string(),
+  avgInspectionDays: zod
+    .number()
+    .nullish()
+    .describe(
+      "Average days between stage created_at and closed_at for completed stages.",
+    ),
+  oldestPendingDays: zod
+    .number()
+    .nullish()
+    .describe("Maximum age in days of an open (non-final) stage."),
 });
 
 /**
@@ -826,6 +856,20 @@ export const AnalyticsTimeseriesQueryParams = zod.object({
   bucket: zod
     .enum(["week", "month"])
     .default(analyticsTimeseriesQueryBucketDefault),
+  from: zod
+    .date()
+    .optional()
+    .describe("Start of range, inclusive (work_orders.created_at)."),
+  to: zod
+    .date()
+    .optional()
+    .describe("End of range, exclusive (work_orders.created_at)."),
+  vendorId: zod.coerce.number().min(1).optional(),
+  stageId: zod.coerce
+    .number()
+    .min(1)
+    .optional()
+    .describe("Filter by stage_master.id."),
 });
 
 export const AnalyticsTimeseriesResponseItem = zod.object({
@@ -839,26 +883,64 @@ export const AnalyticsTimeseriesResponse = zod.array(
 );
 
 /**
- * @summary Bill totals grouped by current vendor
+ * @summary Per-vendor rollup with aging
  */
+
+export const AnalyticsVendorsQueryParams = zod.object({
+  from: zod
+    .date()
+    .optional()
+    .describe("Start of range, inclusive (work_orders.created_at)."),
+  to: zod
+    .date()
+    .optional()
+    .describe("End of range, exclusive (work_orders.created_at)."),
+  stageId: zod.coerce
+    .number()
+    .min(1)
+    .optional()
+    .describe("Filter by stage_master.id."),
+});
+
 export const AnalyticsVendorsResponseItem = zod.object({
   vendorId: zod.number(),
   vendorName: zod.string(),
   bills: zod.number(),
+  approvedStages: zod.number(),
+  returnedStages: zod.number(),
   totalEstimate: zod.string(),
   totalQuantity: zod.string(),
+  avgInspectionDays: zod.number().nullish(),
+  oldestPendingDays: zod.number().nullish(),
 });
 export const AnalyticsVendorsResponse = zod.array(AnalyticsVendorsResponseItem);
 
 /**
- * @summary Bill totals grouped by stage master
+ * @summary Per-stage rollup with aging
  */
+
+export const AnalyticsStagesQueryParams = zod.object({
+  from: zod
+    .date()
+    .optional()
+    .describe("Start of range, inclusive (work_orders.created_at)."),
+  to: zod
+    .date()
+    .optional()
+    .describe("End of range, exclusive (work_orders.created_at)."),
+  vendorId: zod.coerce.number().min(1).optional(),
+});
+
 export const AnalyticsStagesResponseItem = zod.object({
   stageMasterId: zod.number(),
   stageName: zod.string(),
   bills: zod.number(),
+  approvedStages: zod.number(),
+  returnedStages: zod.number(),
   totalEstimate: zod.string(),
   totalQuantity: zod.string(),
+  avgInspectionDays: zod.number().nullish(),
+  oldestPendingDays: zod.number().nullish(),
 });
 export const AnalyticsStagesResponse = zod.array(AnalyticsStagesResponseItem);
 

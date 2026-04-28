@@ -355,8 +355,20 @@ export interface AnalyticsSummary {
   totalBills: number;
   activeBills: number;
   completedBills: number;
+  approvedStages: number;
+  returnedStages: number;
   totalEstimate: string;
   totalQuantity: string;
+  /**
+   * Average days between stage created_at and closed_at for completed stages.
+   * @nullable
+   */
+  avgInspectionDays?: number | null;
+  /**
+   * Maximum age in days of an open (non-final) stage.
+   * @nullable
+   */
+  oldestPendingDays?: number | null;
 }
 
 export interface TimeseriesPoint {
@@ -370,16 +382,28 @@ export interface VendorAnalytics {
   vendorId: number;
   vendorName: string;
   bills: number;
+  approvedStages: number;
+  returnedStages: number;
   totalEstimate: string;
   totalQuantity: string;
+  /** @nullable */
+  avgInspectionDays?: number | null;
+  /** @nullable */
+  oldestPendingDays?: number | null;
 }
 
 export interface StageAnalytics {
   stageMasterId: number;
   stageName: string;
   bills: number;
+  approvedStages: number;
+  returnedStages: number;
   totalEstimate: string;
   totalQuantity: string;
+  /** @nullable */
+  avgInspectionDays?: number | null;
+  /** @nullable */
+  oldestPendingDays?: number | null;
 }
 
 export type ActivityItemMetadata = { [key: string]: unknown };
@@ -423,6 +447,23 @@ export type UnauthorizedResponse = Error;
  */
 export type NotFoundResponse = Error;
 
+/**
+ * Start of range, inclusive (work_orders.created_at).
+ */
+export type AnalyticsFromParameter = string;
+
+/**
+ * End of range, exclusive (work_orders.created_at).
+ */
+export type AnalyticsToParameter = string;
+
+export type AnalyticsVendorIdParameter = number;
+
+/**
+ * Filter by stage_master.id.
+ */
+export type AnalyticsStageIdParameter = number;
+
 export type ListBillsParams = {
   /**
    * @minimum 1
@@ -450,8 +491,45 @@ export type UploadStageAttachmentBody = {
   file: Blob;
 };
 
+export type AnalyticsSummaryParams = {
+  /**
+   * Start of range, inclusive (work_orders.created_at).
+   */
+  from?: AnalyticsFromParameter;
+  /**
+   * End of range, exclusive (work_orders.created_at).
+   */
+  to?: AnalyticsToParameter;
+  /**
+   * @minimum 1
+   */
+  vendorId?: AnalyticsVendorIdParameter;
+  /**
+   * Filter by stage_master.id.
+   * @minimum 1
+   */
+  stageId?: AnalyticsStageIdParameter;
+};
+
 export type AnalyticsTimeseriesParams = {
   bucket?: AnalyticsTimeseriesBucket;
+  /**
+   * Start of range, inclusive (work_orders.created_at).
+   */
+  from?: AnalyticsFromParameter;
+  /**
+   * End of range, exclusive (work_orders.created_at).
+   */
+  to?: AnalyticsToParameter;
+  /**
+   * @minimum 1
+   */
+  vendorId?: AnalyticsVendorIdParameter;
+  /**
+   * Filter by stage_master.id.
+   * @minimum 1
+   */
+  stageId?: AnalyticsStageIdParameter;
 };
 
 export type AnalyticsTimeseriesBucket =
@@ -461,6 +539,37 @@ export const AnalyticsTimeseriesBucket = {
   week: "week",
   month: "month",
 } as const;
+
+export type AnalyticsVendorsParams = {
+  /**
+   * Start of range, inclusive (work_orders.created_at).
+   */
+  from?: AnalyticsFromParameter;
+  /**
+   * End of range, exclusive (work_orders.created_at).
+   */
+  to?: AnalyticsToParameter;
+  /**
+   * Filter by stage_master.id.
+   * @minimum 1
+   */
+  stageId?: AnalyticsStageIdParameter;
+};
+
+export type AnalyticsStagesParams = {
+  /**
+   * Start of range, inclusive (work_orders.created_at).
+   */
+  from?: AnalyticsFromParameter;
+  /**
+   * End of range, exclusive (work_orders.created_at).
+   */
+  to?: AnalyticsToParameter;
+  /**
+   * @minimum 1
+   */
+  vendorId?: AnalyticsVendorIdParameter;
+};
 
 export type AnalyticsRecentActivityParams = {
   /**

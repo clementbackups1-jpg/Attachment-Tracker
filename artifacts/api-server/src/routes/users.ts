@@ -111,6 +111,19 @@ router.delete("/users/:id", async (req, res): Promise<void> => {
     res.status(404).json({ error: "User not found" });
     return;
   }
+  // Disable the linked Supabase Auth account so the JWT is rejected on next
+  // refresh and password sign-in is blocked.
+  if (row.supabaseUid) {
+    try {
+      await supabaseAdmin.auth.admin.updateUserById(row.supabaseUid, {
+        ban_duration: "876000h", // ~100 years
+      });
+    } catch (err) {
+      // Log but don't fail: the app-level isActive flag is already enforced by
+      // requireAuth, so the user is effectively locked out.
+      console.warn("Failed to ban Supabase user:", err);
+    }
+  }
   await audit({
     actorId: req.user!.id,
     action: "user.deactivate",

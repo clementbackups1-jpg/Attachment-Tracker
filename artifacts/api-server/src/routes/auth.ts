@@ -2,8 +2,9 @@ import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
 import { db, usersTable } from "@workspace/db";
 import { LoginBody, LoginResponse, GetMeResponse } from "@workspace/api-zod";
-import { supabaseAnon } from "../lib/supabase";
+import { supabaseAnon, supabaseAdmin } from "../lib/supabase";
 import { requireAuth } from "../lib/auth";
+import { audit } from "../lib/audit";
 
 const router: IRouter = Router();
 
@@ -49,6 +50,28 @@ router.post("/auth/login", async (req, res): Promise<void> => {
       },
     }),
   );
+});
+
+router.post("/auth/logout", requireAuth, async (req, res): Promise<void> => {
+  const auth = req.headers.authorization;
+  const token = auth && auth.startsWith("Bearer ") ? auth.slice(7) : null;
+  if (token) {
+    try {
+      // Revoke this session (uses the user's JWT to scope the sign-out).
+      await supabaseAdmin.auth.admin.signOut(token);
+    } catch {
+      // Best-effort: even if Supabase rejects the token (e.g. already expired),
+      // we still consider the client logged out.
+    }
+  }
+  await audit({
+    actorId: req.user!.id,
+    action: "auth.logout",
+    entity: "user",
+    entityId: req.user!.id,
+    metadata: {},
+  });
+  res.sendStatus(204);
 });
 
 router.get("/auth/me", requireAuth, async (req, res): Promise<void> => {

@@ -135,6 +135,12 @@ const DEMO_USERS: Array<{
     role: "superadmin",
   },
   {
+    email: "admin@tmills.local",
+    password: "TMills@2026",
+    name: "Admin",
+    role: "admin",
+  },
+  {
     email: "alampatti@tmills.local",
     password: "TMills@2026",
     name: "Alampatti Operator",
