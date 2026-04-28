@@ -351,59 +351,64 @@ export interface StageActionResponse {
   bill: BillSummary;
 }
 
+export type AnalyticsSummaryPerStageItem = {
+  stageId: number;
+  name: string;
+  count: number;
+};
+
 export interface AnalyticsSummary {
+  totalWorkOrders: number;
   totalBills: number;
-  activeBills: number;
-  completedBills: number;
-  approvedStages: number;
-  returnedStages: number;
-  totalEstimate: string;
-  totalQuantity: string;
-  /**
-   * Average days between stage created_at and closed_at for completed stages.
-   * @nullable
-   */
-  avgInspectionDays?: number | null;
-  /**
-   * Maximum age in days of an open (non-final) stage.
-   * @nullable
-   */
-  oldestPendingDays?: number | null;
+  totalAmount: string;
+  inProgressCount: number;
+  /** Number of work orders whose status is 'completed' (all stages approved). */
+  approvedCount: number;
+  /** Number of stages still open (not approved/completed) older than 20 days. */
+  agingCount: number;
+  perStage: AnalyticsSummaryPerStageItem[];
 }
 
 export interface TimeseriesPoint {
   bucket: string;
-  bills: number;
-  totalEstimate: string;
-  totalQuantity: string;
+  count: number;
+  totalAmount: string;
+  approvedCount: number;
+  returnedCount: number;
 }
 
 export interface VendorAnalytics {
   vendorId: number;
-  vendorName: string;
-  bills: number;
-  approvedStages: number;
-  returnedStages: number;
-  totalEstimate: string;
-  totalQuantity: string;
+  name: string;
+  /**
+   * stage_master.id this row refers to (vendors can serve multiple stages).
+   * @nullable
+   */
+  stageId?: number | null;
+  activeBillsCount: number;
+  totalAmount: string;
   /** @nullable */
   avgInspectionDays?: number | null;
+  /** Open stages held by this vendor (in this stage) older than 20 days. */
+  agingBills: number;
+}
+
+export interface StageAnalytics {
+  stageId: number;
+  name: string;
+  pendingCount: number;
+  inProgressCount: number;
+  approvedCount: number;
+  returnedCount: number;
+  totalAmount: string;
   /** @nullable */
   oldestPendingDays?: number | null;
 }
 
-export interface StageAnalytics {
-  stageMasterId: number;
-  stageName: string;
-  bills: number;
-  approvedStages: number;
-  returnedStages: number;
-  totalEstimate: string;
-  totalQuantity: string;
-  /** @nullable */
-  avgInspectionDays?: number | null;
-  /** @nullable */
-  oldestPendingDays?: number | null;
+export interface AttachmentSignedUrl {
+  id: number;
+  signedUrl: string;
+  expiresAt: string;
 }
 
 export type ActivityItemMetadata = { [key: string]: unknown };
@@ -489,6 +494,15 @@ export const ListBillsStatus = {
 
 export type UploadStageAttachmentBody = {
   file: Blob;
+};
+
+export type GetAttachmentSignedUrlParams = {
+  /**
+   * Signed URL TTL in seconds (default 600 = 10 minutes).
+   * @minimum 30
+   * @maximum 3600
+   */
+  expiresIn?: number;
 };
 
 export type AnalyticsSummaryParams = {

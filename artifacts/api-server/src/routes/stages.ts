@@ -23,6 +23,9 @@ import {
   UploadStageAttachmentParams,
   ListStageAttachmentsResponseItem,
   DeleteAttachmentParams,
+  GetAttachmentSignedUrlParams,
+  GetAttachmentSignedUrlQueryParams,
+  GetAttachmentSignedUrlResponse,
 } from "@workspace/api-zod";
 import { requireAuth, requireRole } from "../lib/auth";
 import { audit } from "../lib/audit";
@@ -385,6 +388,43 @@ router.post(
       ListStageAttachmentsResponseItem.parse({
         ...row,
         signedUrl,
+      }),
+    );
+  },
+);
+
+router.get(
+  "/attachments/:id/signed-url",
+  async (req, res): Promise<void> => {
+    const params = GetAttachmentSignedUrlParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    const query = GetAttachmentSignedUrlQueryParams.safeParse(req.query);
+    if (!query.success) {
+      res.status(400).json({ error: query.error.message });
+      return;
+    }
+    const [row] = await db
+      .select()
+      .from(attachmentsTable)
+      .where(eq(attachmentsTable.id, params.data.id));
+    if (!row) {
+      res.status(404).json({ error: "Attachment not found" });
+      return;
+    }
+    const ttl = query.data.expiresIn ?? 600;
+    const signedUrl = await signAttachmentUrl(row.storagePath, ttl);
+    if (!signedUrl) {
+      res.status(404).json({ error: "Attachment object missing" });
+      return;
+    }
+    res.json(
+      GetAttachmentSignedUrlResponse.parse({
+        id: row.id,
+        signedUrl,
+        expiresAt: new Date(Date.now() + ttl * 1000),
       }),
     );
   },

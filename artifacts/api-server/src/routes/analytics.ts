@@ -15,6 +15,9 @@ const router: IRouter = Router();
 
 router.use("/analytics", requireAuth);
 
+const AGING_DAYS = 20;
+const AGING_INTERVAL = sql`INTERVAL '20 days'`;
+
 type Filters = {
   from?: Date;
   to?: Date;
@@ -81,40 +84,43 @@ router.get("/analytics/summary", async (req, res): Promise<void> => {
   }
   const billRes = await db.execute(sql`
     SELECT
+      COUNT(*)::int AS total_work_orders,
       COUNT(*)::int AS total_bills,
-      COUNT(*) FILTER (WHERE wo.status = 'in_progress')::int AS active_bills,
-      COUNT(*) FILTER (WHERE wo.status = 'completed')::int AS completed_bills,
-      COALESCE(SUM(wo.total_estimate), 0)::text AS total_estimate,
-      COALESCE(SUM(wo.total_quantity), 0)::text AS total_quantity
+      COALESCE(SUM(wo.total_estimate), 0)::text AS total_amount,
+      COUNT(*) FILTER (WHERE wo.status = 'in_progress')::int AS in_progress_count,
+      COUNT(*) FILTER (WHERE wo.status = 'completed')::int AS approved_count
     FROM work_orders wo
     WHERE ${billWhere(f)}
   `);
-  const stageRes = await db.execute(sql`
-    SELECT
-      COUNT(*) FILTER (WHERE s.status IN ('approved','completed'))::int AS approved_stages,
-      COUNT(*) FILTER (WHERE s.status = 'returned')::int AS returned_stages,
-      AVG(EXTRACT(EPOCH FROM (s.closed_at - s.created_at)) / 86400.0)
-        FILTER (WHERE s.closed_at IS NOT NULL) AS avg_inspection_days,
-      MAX(EXTRACT(EPOCH FROM (NOW() - s.created_at)) / 86400.0)
-        FILTER (WHERE s.status NOT IN ('approved','completed')) AS oldest_pending_days
+  const agingRes = await db.execute(sql`
+    SELECT COUNT(*)::int AS aging_count
     FROM stages s
     WHERE ${stageWhere(f)}
+      AND s.status NOT IN ('approved','completed')
+      AND s.created_at < NOW() - ${AGING_INTERVAL}
+  `);
+  const perStageRes = await db.execute(sql`
+    SELECT sm.id AS stage_id, sm.name, COUNT(s.id)::int AS count
+    FROM stage_master sm
+    LEFT JOIN stages s ON s.stage_master_id = sm.id AND ${stageWhere(f)}
+    GROUP BY sm.id, sm.name, sm.default_order
+    ORDER BY sm.default_order
   `);
   const b = billRes.rows[0] ?? {};
-  const s = stageRes.rows[0] ?? {};
+  const a = agingRes.rows[0] ?? {};
   res.json(
     AnalyticsSummaryResponse.parse({
+      totalWorkOrders: Number(b.total_work_orders ?? 0),
       totalBills: Number(b.total_bills ?? 0),
-      activeBills: Number(b.active_bills ?? 0),
-      completedBills: Number(b.completed_bills ?? 0),
-      approvedStages: Number(s.approved_stages ?? 0),
-      returnedStages: Number(s.returned_stages ?? 0),
-      totalEstimate: String(b.total_estimate ?? "0"),
-      totalQuantity: String(b.total_quantity ?? "0"),
-      avgInspectionDays:
-        s.avg_inspection_days == null ? null : Number(s.avg_inspection_days),
-      oldestPendingDays:
-        s.oldest_pending_days == null ? null : Number(s.oldest_pending_days),
+      totalAmount: String(b.total_amount ?? "0"),
+      inProgressCount: Number(b.in_progress_count ?? 0),
+      approvedCount: Number(b.approved_count ?? 0),
+      agingCount: Number(a.aging_count ?? 0),
+      perStage: perStageRes.rows.map((r) => ({
+        stageId: Number(r.stage_id),
+        name: String(r.name),
+        count: Number(r.count ?? 0),
+      })),
     }),
   );
 });
@@ -132,23 +138,45 @@ router.get("/analytics/timeseries", async (req, res): Promise<void> => {
   }
   const truncUnit = sql.raw(`'${bucket === "week" ? "week" : "month"}'`);
   const result = await db.execute(sql`
+    WITH bills AS (
+      SELECT
+        date_trunc(${truncUnit}, wo.created_at) AS bk,
+        COUNT(*)::int AS cnt,
+        COALESCE(SUM(wo.total_estimate), 0)::numeric AS total_amount
+      FROM work_orders wo
+      WHERE ${billWhere(f)}
+      GROUP BY date_trunc(${truncUnit}, wo.created_at)
+    ),
+    stage_actions AS (
+      SELECT
+        date_trunc(${truncUnit}, a.created_at) AS bk,
+        COUNT(*) FILTER (WHERE a.action = 'approve')::int AS approved_count,
+        COUNT(*) FILTER (WHERE a.action = 'return')::int AS returned_count
+      FROM approvals a
+      JOIN stages s ON s.id = a.stage_id
+      WHERE ${stageWhere(f)}
+        ${f.from ? sql`AND a.created_at >= ${f.from.toISOString()}` : sql``}
+        ${f.to ? sql`AND a.created_at < ${f.to.toISOString()}` : sql``}
+      GROUP BY date_trunc(${truncUnit}, a.created_at)
+    )
     SELECT
-      to_char(date_trunc(${truncUnit}, wo.created_at), 'YYYY-MM-DD') AS bucket,
-      COUNT(*)::int AS bills,
-      COALESCE(SUM(wo.total_estimate), 0)::text AS total_estimate,
-      COALESCE(SUM(wo.total_quantity), 0)::text AS total_quantity
-    FROM work_orders wo
-    WHERE ${billWhere(f)}
-    GROUP BY date_trunc(${truncUnit}, wo.created_at)
-    ORDER BY date_trunc(${truncUnit}, wo.created_at)
+      to_char(COALESCE(b.bk, sa.bk), 'YYYY-MM-DD') AS bucket,
+      COALESCE(b.cnt, 0)::int AS count,
+      COALESCE(b.total_amount, 0)::text AS total_amount,
+      COALESCE(sa.approved_count, 0)::int AS approved_count,
+      COALESCE(sa.returned_count, 0)::int AS returned_count
+    FROM bills b
+    FULL OUTER JOIN stage_actions sa ON sa.bk = b.bk
+    ORDER BY COALESCE(b.bk, sa.bk)
   `);
   res.json(
     AnalyticsTimeseriesResponse.parse(
       result.rows.map((r) => ({
         bucket: String(r.bucket),
-        bills: Number(r.bills ?? 0),
-        totalEstimate: String(r.total_estimate ?? "0"),
-        totalQuantity: String(r.total_quantity ?? "0"),
+        count: Number(r.count ?? 0),
+        totalAmount: String(r.total_amount ?? "0"),
+        approvedCount: Number(r.approved_count ?? 0),
+        returnedCount: Number(r.returned_count ?? 0),
       })),
     ),
   );
@@ -160,42 +188,40 @@ router.get("/analytics/vendors", async (req, res): Promise<void> => {
     res.status(400).json({ error: f.error });
     return;
   }
+  // One row per (vendor, stage) reflecting the stage_vendors mapping.
   const result = await db.execute(sql`
     SELECT
       v.id AS vendor_id,
       v.name AS vendor_name,
-      COUNT(DISTINCT s.work_order_id)::int AS bills,
-      COUNT(*) FILTER (WHERE s.status IN ('approved','completed'))::int AS approved_stages,
-      COUNT(*) FILTER (WHERE s.status = 'returned')::int AS returned_stages,
-      COALESCE(SUM(s.amount), 0)::text AS total_estimate,
-      COALESCE(SUM(s.quantity), 0)::text AS total_quantity,
+      s.stage_master_id AS stage_id,
+      COUNT(DISTINCT s.work_order_id) FILTER (
+        WHERE s.status NOT IN ('approved','completed')
+      )::int AS active_bills_count,
+      COALESCE(SUM(s.amount), 0)::text AS total_amount,
       AVG(EXTRACT(EPOCH FROM (s.closed_at - s.created_at)) / 86400.0)
         FILTER (WHERE s.closed_at IS NOT NULL) AS avg_inspection_days,
-      MAX(EXTRACT(EPOCH FROM (NOW() - s.created_at)) / 86400.0)
-        FILTER (WHERE s.status NOT IN ('approved','completed')) AS oldest_pending_days
+      COUNT(*) FILTER (
+        WHERE s.status NOT IN ('approved','completed')
+          AND s.created_at < NOW() - ${AGING_INTERVAL}
+      )::int AS aging_bills
     FROM vendors v
-    LEFT JOIN stages s ON s.current_vendor_id = v.id AND ${stageWhere(f)}
-    GROUP BY v.id, v.name
-    ORDER BY bills DESC, v.name
+    JOIN stages s ON s.current_vendor_id = v.id AND ${stageWhere(f)}
+    GROUP BY v.id, v.name, s.stage_master_id
+    ORDER BY active_bills_count DESC, v.name
   `);
   res.json(
     AnalyticsVendorsResponse.parse(
       result.rows.map((r) => ({
         vendorId: Number(r.vendor_id),
-        vendorName: String(r.vendor_name),
-        bills: Number(r.bills ?? 0),
-        approvedStages: Number(r.approved_stages ?? 0),
-        returnedStages: Number(r.returned_stages ?? 0),
-        totalEstimate: String(r.total_estimate ?? "0"),
-        totalQuantity: String(r.total_quantity ?? "0"),
+        name: String(r.vendor_name),
+        stageId: r.stage_id == null ? null : Number(r.stage_id),
+        activeBillsCount: Number(r.active_bills_count ?? 0),
+        totalAmount: String(r.total_amount ?? "0"),
         avgInspectionDays:
           r.avg_inspection_days == null
             ? null
             : Number(r.avg_inspection_days),
-        oldestPendingDays:
-          r.oldest_pending_days == null
-            ? null
-            : Number(r.oldest_pending_days),
+        agingBills: Number(r.aging_bills ?? 0),
       })),
     ),
   );
@@ -209,15 +235,13 @@ router.get("/analytics/stages", async (req, res): Promise<void> => {
   }
   const result = await db.execute(sql`
     SELECT
-      sm.id AS stage_master_id,
-      sm.name AS stage_name,
-      COUNT(DISTINCT s.work_order_id)::int AS bills,
-      COUNT(*) FILTER (WHERE s.status IN ('approved','completed'))::int AS approved_stages,
-      COUNT(*) FILTER (WHERE s.status = 'returned')::int AS returned_stages,
-      COALESCE(SUM(s.amount), 0)::text AS total_estimate,
-      COALESCE(SUM(s.quantity), 0)::text AS total_quantity,
-      AVG(EXTRACT(EPOCH FROM (s.closed_at - s.created_at)) / 86400.0)
-        FILTER (WHERE s.closed_at IS NOT NULL) AS avg_inspection_days,
+      sm.id AS stage_id,
+      sm.name,
+      COUNT(*) FILTER (WHERE s.status = 'pending')::int AS pending_count,
+      COUNT(*) FILTER (WHERE s.status IN ('in_progress','submitted','suggested'))::int AS in_progress_count,
+      COUNT(*) FILTER (WHERE s.status IN ('approved','completed'))::int AS approved_count,
+      COUNT(*) FILTER (WHERE s.status = 'returned')::int AS returned_count,
+      COALESCE(SUM(s.amount), 0)::text AS total_amount,
       MAX(EXTRACT(EPOCH FROM (NOW() - s.created_at)) / 86400.0)
         FILTER (WHERE s.status NOT IN ('approved','completed')) AS oldest_pending_days
     FROM stage_master sm
@@ -228,17 +252,13 @@ router.get("/analytics/stages", async (req, res): Promise<void> => {
   res.json(
     AnalyticsStagesResponse.parse(
       result.rows.map((r) => ({
-        stageMasterId: Number(r.stage_master_id),
-        stageName: String(r.stage_name),
-        bills: Number(r.bills ?? 0),
-        approvedStages: Number(r.approved_stages ?? 0),
-        returnedStages: Number(r.returned_stages ?? 0),
-        totalEstimate: String(r.total_estimate ?? "0"),
-        totalQuantity: String(r.total_quantity ?? "0"),
-        avgInspectionDays:
-          r.avg_inspection_days == null
-            ? null
-            : Number(r.avg_inspection_days),
+        stageId: Number(r.stage_id),
+        name: String(r.name),
+        pendingCount: Number(r.pending_count ?? 0),
+        inProgressCount: Number(r.in_progress_count ?? 0),
+        approvedCount: Number(r.approved_count ?? 0),
+        returnedCount: Number(r.returned_count ?? 0),
+        totalAmount: String(r.total_amount ?? "0"),
         oldestPendingDays:
           r.oldest_pending_days == null
             ? null
@@ -284,5 +304,8 @@ router.get("/analytics/recent-activity", async (req, res): Promise<void> => {
     ),
   );
 });
+
+// Suppress unused-warning for AGING_DAYS (kept for documentation alongside the interval literal).
+void AGING_DAYS;
 
 export default router;

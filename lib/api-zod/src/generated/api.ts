@@ -807,6 +807,33 @@ export const DeleteAttachmentParams = zod.object({
 });
 
 /**
+ * @summary Mint a fresh short-TTL signed URL for an existing attachment
+ */
+
+export const GetAttachmentSignedUrlParams = zod.object({
+  id: zod.coerce.number().min(1),
+});
+
+export const getAttachmentSignedUrlQueryExpiresInDefault = 600;
+export const getAttachmentSignedUrlQueryExpiresInMin = 30;
+export const getAttachmentSignedUrlQueryExpiresInMax = 3600;
+
+export const GetAttachmentSignedUrlQueryParams = zod.object({
+  expiresIn: zod.coerce
+    .number()
+    .min(getAttachmentSignedUrlQueryExpiresInMin)
+    .max(getAttachmentSignedUrlQueryExpiresInMax)
+    .default(getAttachmentSignedUrlQueryExpiresInDefault)
+    .describe("Signed URL TTL in seconds (default 600 = 10 minutes)."),
+});
+
+export const GetAttachmentSignedUrlResponse = zod.object({
+  id: zod.number(),
+  signedUrl: zod.string(),
+  expiresAt: zod.coerce.date(),
+});
+
+/**
  * @summary Cumulative bill/value/quantity totals with aging
  */
 
@@ -828,23 +855,27 @@ export const AnalyticsSummaryQueryParams = zod.object({
 });
 
 export const AnalyticsSummaryResponse = zod.object({
+  totalWorkOrders: zod.number(),
   totalBills: zod.number(),
-  activeBills: zod.number(),
-  completedBills: zod.number(),
-  approvedStages: zod.number(),
-  returnedStages: zod.number(),
-  totalEstimate: zod.string(),
-  totalQuantity: zod.string(),
-  avgInspectionDays: zod
+  totalAmount: zod.string(),
+  inProgressCount: zod.number(),
+  approvedCount: zod
     .number()
-    .nullish()
     .describe(
-      "Average days between stage created_at and closed_at for completed stages.",
+      "Number of work orders whose status is 'completed' (all stages approved).",
     ),
-  oldestPendingDays: zod
+  agingCount: zod
     .number()
-    .nullish()
-    .describe("Maximum age in days of an open (non-final) stage."),
+    .describe(
+      "Number of stages still open (not approved\/completed) older than 20 days.",
+    ),
+  perStage: zod.array(
+    zod.object({
+      stageId: zod.number(),
+      name: zod.string(),
+      count: zod.number(),
+    }),
+  ),
 });
 
 /**
@@ -874,9 +905,10 @@ export const AnalyticsTimeseriesQueryParams = zod.object({
 
 export const AnalyticsTimeseriesResponseItem = zod.object({
   bucket: zod.string(),
-  bills: zod.number(),
-  totalEstimate: zod.string(),
-  totalQuantity: zod.string(),
+  count: zod.number(),
+  totalAmount: zod.string(),
+  approvedCount: zod.number(),
+  returnedCount: zod.number(),
 });
 export const AnalyticsTimeseriesResponse = zod.array(
   AnalyticsTimeseriesResponseItem,
@@ -904,14 +936,21 @@ export const AnalyticsVendorsQueryParams = zod.object({
 
 export const AnalyticsVendorsResponseItem = zod.object({
   vendorId: zod.number(),
-  vendorName: zod.string(),
-  bills: zod.number(),
-  approvedStages: zod.number(),
-  returnedStages: zod.number(),
-  totalEstimate: zod.string(),
-  totalQuantity: zod.string(),
+  name: zod.string(),
+  stageId: zod
+    .number()
+    .nullish()
+    .describe(
+      "stage_master.id this row refers to (vendors can serve multiple stages).",
+    ),
+  activeBillsCount: zod.number(),
+  totalAmount: zod.string(),
   avgInspectionDays: zod.number().nullish(),
-  oldestPendingDays: zod.number().nullish(),
+  agingBills: zod
+    .number()
+    .describe(
+      "Open stages held by this vendor (in this stage) older than 20 days.",
+    ),
 });
 export const AnalyticsVendorsResponse = zod.array(AnalyticsVendorsResponseItem);
 
@@ -932,14 +971,13 @@ export const AnalyticsStagesQueryParams = zod.object({
 });
 
 export const AnalyticsStagesResponseItem = zod.object({
-  stageMasterId: zod.number(),
-  stageName: zod.string(),
-  bills: zod.number(),
-  approvedStages: zod.number(),
-  returnedStages: zod.number(),
-  totalEstimate: zod.string(),
-  totalQuantity: zod.string(),
-  avgInspectionDays: zod.number().nullish(),
+  stageId: zod.number(),
+  name: zod.string(),
+  pendingCount: zod.number(),
+  inProgressCount: zod.number(),
+  approvedCount: zod.number(),
+  returnedCount: zod.number(),
+  totalAmount: zod.string(),
   oldestPendingDays: zod.number().nullish(),
 });
 export const AnalyticsStagesResponse = zod.array(AnalyticsStagesResponseItem);

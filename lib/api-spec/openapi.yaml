@@ -528,6 +528,26 @@ paths:
       responses:
         "204": { description: Deleted }
 
+  /attachments/{id}/signed-url:
+    get:
+      operationId: getAttachmentSignedUrl
+      tags: [attachments]
+      summary: Mint a fresh short-TTL signed URL for an existing attachment
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+        - in: query
+          name: expiresIn
+          schema: { type: integer, minimum: 30, maximum: 3600, default: 600 }
+          description: Signed URL TTL in seconds (default 600 = 10 minutes).
+      responses:
+        "200":
+          description: Signed URL
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AttachmentSignedUrl" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /analytics/summary:
     get:
       operationId: analyticsSummary
@@ -1034,84 +1054,91 @@ components:
     AnalyticsSummary:
       type: object
       properties:
+        totalWorkOrders: { type: integer }
         totalBills: { type: integer }
-        activeBills: { type: integer }
-        completedBills: { type: integer }
-        approvedStages: { type: integer }
-        returnedStages: { type: integer }
-        totalEstimate: { type: string }
-        totalQuantity: { type: string }
-        avgInspectionDays:
-          type: ["number", "null"]
-          description: Average days between stage created_at and closed_at for completed stages.
-        oldestPendingDays:
-          type: ["number", "null"]
-          description: Maximum age in days of an open (non-final) stage.
+        totalAmount: { type: string }
+        inProgressCount: { type: integer }
+        approvedCount:
+          description: Number of work orders whose status is 'completed' (all stages approved).
+          type: integer
+        agingCount:
+          description: Number of stages still open (not approved/completed) older than 20 days.
+          type: integer
+        perStage:
+          type: array
+          items:
+            type: object
+            properties:
+              stageId: { type: integer }
+              name: { type: string }
+              count: { type: integer }
+            required: [stageId, name, count]
       required:
         [
+          totalWorkOrders,
           totalBills,
-          activeBills,
-          completedBills,
-          approvedStages,
-          returnedStages,
-          totalEstimate,
-          totalQuantity,
+          totalAmount,
+          inProgressCount,
+          approvedCount,
+          agingCount,
+          perStage,
         ]
 
     TimeseriesPoint:
       type: object
       properties:
         bucket: { type: string }
-        bills: { type: integer }
-        totalEstimate: { type: string }
-        totalQuantity: { type: string }
-      required: [bucket, bills, totalEstimate, totalQuantity]
+        count: { type: integer }
+        totalAmount: { type: string }
+        approvedCount: { type: integer }
+        returnedCount: { type: integer }
+      required: [bucket, count, totalAmount, approvedCount, returnedCount]
 
     VendorAnalytics:
       type: object
       properties:
         vendorId: { type: integer }
-        vendorName: { type: string }
-        bills: { type: integer }
-        approvedStages: { type: integer }
-        returnedStages: { type: integer }
-        totalEstimate: { type: string }
-        totalQuantity: { type: string }
+        name: { type: string }
+        stageId:
+          type: ["integer", "null"]
+          description: stage_master.id this row refers to (vendors can serve multiple stages).
+        activeBillsCount: { type: integer }
+        totalAmount: { type: string }
         avgInspectionDays: { type: ["number", "null"] }
-        oldestPendingDays: { type: ["number", "null"] }
-      required:
-        [
-          vendorId,
-          vendorName,
-          bills,
-          approvedStages,
-          returnedStages,
-          totalEstimate,
-          totalQuantity,
-        ]
+        agingBills:
+          type: integer
+          description: Open stages held by this vendor (in this stage) older than 20 days.
+      required: [vendorId, name, activeBillsCount, totalAmount, agingBills]
 
     StageAnalytics:
       type: object
       properties:
-        stageMasterId: { type: integer }
-        stageName: { type: string }
-        bills: { type: integer }
-        approvedStages: { type: integer }
-        returnedStages: { type: integer }
-        totalEstimate: { type: string }
-        totalQuantity: { type: string }
-        avgInspectionDays: { type: ["number", "null"] }
+        stageId: { type: integer }
+        name: { type: string }
+        pendingCount: { type: integer }
+        inProgressCount: { type: integer }
+        approvedCount: { type: integer }
+        returnedCount: { type: integer }
+        totalAmount: { type: string }
         oldestPendingDays: { type: ["number", "null"] }
       required:
         [
-          stageMasterId,
-          stageName,
-          bills,
-          approvedStages,
-          returnedStages,
-          totalEstimate,
-          totalQuantity,
+          stageId,
+          name,
+          pendingCount,
+          inProgressCount,
+          approvedCount,
+          returnedCount,
+          totalAmount,
         ]
+
+    AttachmentSignedUrl:
+      type: object
+      properties:
+        id: { type: integer }
+        signedUrl: { type: string }
+        expiresAt: { type: string, format: date-time }
+      required: [id, signedUrl, expiresAt]
 
     ActivityItem:
       type: object

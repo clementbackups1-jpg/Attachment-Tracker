@@ -25,6 +25,7 @@ import type {
   AnalyticsTimeseriesParams,
   AnalyticsVendorsParams,
   Attachment,
+  AttachmentSignedUrl,
   AuthSession,
   BadRequestResponse,
   BillDetail,
@@ -34,6 +35,7 @@ import type {
   CreateStageVendorBody,
   CreateUserBody,
   CreateVendorBody,
+  GetAttachmentSignedUrlParams,
   HealthStatus,
   ListBillsParams,
   ListLogsParams,
@@ -2571,6 +2573,126 @@ export const useDeleteAttachment = <
 > => {
   return useMutation(getDeleteAttachmentMutationOptions(options));
 };
+
+/**
+ * @summary Mint a fresh short-TTL signed URL for an existing attachment
+ */
+export const getGetAttachmentSignedUrlUrl = (
+  id: number,
+  params?: GetAttachmentSignedUrlParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/attachments/${id}/signed-url?${stringifiedParams}`
+    : `/api/attachments/${id}/signed-url`;
+};
+
+export const getAttachmentSignedUrl = async (
+  id: number,
+  params?: GetAttachmentSignedUrlParams,
+  options?: RequestInit,
+): Promise<AttachmentSignedUrl> => {
+  return customFetch<AttachmentSignedUrl>(
+    getGetAttachmentSignedUrlUrl(id, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetAttachmentSignedUrlQueryKey = (
+  id: number,
+  params?: GetAttachmentSignedUrlParams,
+) => {
+  return [
+    `/api/attachments/${id}/signed-url`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getGetAttachmentSignedUrlQueryOptions = <
+  TData = Awaited<ReturnType<typeof getAttachmentSignedUrl>>,
+  TError = ErrorType<NotFoundResponse>,
+>(
+  id: number,
+  params?: GetAttachmentSignedUrlParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getAttachmentSignedUrl>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetAttachmentSignedUrlQueryKey(id, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getAttachmentSignedUrl>>
+  > = ({ signal }) =>
+    getAttachmentSignedUrl(id, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getAttachmentSignedUrl>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetAttachmentSignedUrlQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getAttachmentSignedUrl>>
+>;
+export type GetAttachmentSignedUrlQueryError = ErrorType<NotFoundResponse>;
+
+/**
+ * @summary Mint a fresh short-TTL signed URL for an existing attachment
+ */
+
+export function useGetAttachmentSignedUrl<
+  TData = Awaited<ReturnType<typeof getAttachmentSignedUrl>>,
+  TError = ErrorType<NotFoundResponse>,
+>(
+  id: number,
+  params?: GetAttachmentSignedUrlParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getAttachmentSignedUrl>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetAttachmentSignedUrlQueryOptions(
+    id,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * @summary Cumulative bill/value/quantity totals with aging
