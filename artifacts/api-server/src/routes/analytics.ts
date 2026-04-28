@@ -9,11 +9,19 @@ import {
   AnalyticsRecentActivityQueryParams,
   AnalyticsRecentActivityResponse,
 } from "@workspace/api-zod";
-import { requireAuth } from "../lib/auth";
+import { requireAuth, requireRole } from "../lib/auth";
 
 const router: IRouter = Router();
 
-router.use("/analytics", requireAuth);
+// Analytics aggregates are org-wide. Restrict to roles that legitimately
+// need a global view: chairman (executive dashboard), admin, superadmin.
+// Operator/reviewer roles (alampatti, tmills) work off scoped lists, not
+// aggregates.
+router.use(
+  "/analytics",
+  requireAuth,
+  requireRole("chairman", "admin", "superadmin"),
+);
 
 const AGING_DAYS = 20;
 const AGING_INTERVAL = sql`INTERVAL '20 days'`;

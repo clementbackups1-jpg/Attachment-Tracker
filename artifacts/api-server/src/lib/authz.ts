@@ -2,7 +2,7 @@
 // service-role key (which bypasses RLS), so route handlers MUST apply these
 // predicates explicitly. RLS in the database is the safety net for any direct
 // non-server consumer; these predicates are the in-band enforcement.
-import { and, eq, inArray, type SQL } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import {
   db,
   workOrdersTable,
@@ -35,11 +35,23 @@ export function billScopeSql(actor: Actor): SQL | undefined {
   switch (actor.role) {
     case "superadmin":
     case "admin":
-    case "tmills":
-    case "chairman":
       return undefined;
     case "alampatti":
       return eq(workOrdersTable.createdBy, actor.id);
+    case "tmills":
+      // Bills with at least one stage currently in the review queue.
+      return sql`EXISTS (
+        SELECT 1 FROM ${stagesTable}
+        WHERE ${stagesTable.workOrderId} = ${workOrdersTable.id}
+          AND ${stagesTable.status} IN ('pending','in_progress','submitted','suggested','returned')
+      )`;
+    case "chairman":
+      // Bills that have produced approved/completed work for the executive view.
+      return sql`EXISTS (
+        SELECT 1 FROM ${stagesTable}
+        WHERE ${stagesTable.workOrderId} = ${workOrdersTable.id}
+          AND ${stagesTable.status} IN ('approved','completed')
+      )`;
   }
 }
 
@@ -77,22 +89,46 @@ export async function loadBillForRead(
     .from(workOrdersTable)
     .where(eq(workOrdersTable.id, billId));
   if (!row) return null;
-  if (canReadBill(row, actor)) return row;
+  if (await canReadBill(row, actor)) return row;
   return null;
 }
 
-export function canReadBill(
+export async function canReadBill(
   bill: typeof workOrdersTable.$inferSelect,
   actor: Actor,
-): boolean {
+): Promise<boolean> {
   switch (actor.role) {
     case "superadmin":
     case "admin":
-    case "tmills":
-    case "chairman":
       return true;
     case "alampatti":
       return bill.createdBy === actor.id;
+    case "tmills": {
+      const rows = await db
+        .select({ id: stagesTable.id })
+        .from(stagesTable)
+        .where(
+          and(
+            eq(stagesTable.workOrderId, bill.id),
+            inArray(stagesTable.status, [...TMILLS_QUEUE]),
+          ),
+        )
+        .limit(1);
+      return rows.length > 0;
+    }
+    case "chairman": {
+      const rows = await db
+        .select({ id: stagesTable.id })
+        .from(stagesTable)
+        .where(
+          and(
+            eq(stagesTable.workOrderId, bill.id),
+            inArray(stagesTable.status, [...CHAIRMAN_VISIBLE]),
+          ),
+        )
+        .limit(1);
+      return rows.length > 0;
+    }
   }
 }
 

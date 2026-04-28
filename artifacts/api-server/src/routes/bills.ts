@@ -22,7 +22,13 @@ import {
   encodeCursor,
   decodeCursor,
 } from "../lib/bill-helpers";
-import { billScopeSql, loadBillForRead, type Actor } from "../lib/authz";
+import {
+  billScopeSql,
+  loadBillForRead,
+  canReadStage,
+  type Actor,
+} from "../lib/authz";
+import { stagesTable as st } from "@workspace/db";
 
 const router: IRouter = Router();
 
@@ -212,7 +218,12 @@ router.get("/bills/:id", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Bill not found" });
     return;
   }
-  res.json(GetBillResponse.parse(detail));
+  // Stage-level filtering: only return stages the actor is allowed to see.
+  // Attachments live under each stage, so filtering stages prunes them too.
+  const filteredStages = detail.stages.filter((s) =>
+    canReadStage(s as unknown as typeof st.$inferSelect, bill, actor),
+  );
+  res.json(GetBillResponse.parse({ ...detail, stages: filteredStages }));
 });
 
 export default router;
