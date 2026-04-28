@@ -60,6 +60,24 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /auth/refresh:
+    post:
+      operationId: refreshSession
+      tags: [auth]
+      summary: Exchange a refresh token for a fresh Supabase session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefreshBody" }
+      responses:
+        "200":
+          description: New session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthSession" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /auth/me:
     get:
       operationId: getMe
@@ -740,6 +758,12 @@ components:
         email: { type: string, format: email }
         password: { type: string, minLength: 6 }
       required: [email, password]
+
+    RefreshBody:
+      type: object
+      properties:
+        refreshToken: { type: string, minLength: 1 }
+      required: [refreshToken]
 
     AuthSession:
       type: object

@@ -19,6 +19,11 @@ export interface LoginBody {
   password: string;
 }
 
+export interface RefreshBody {
+  /** @minLength 1 */
+  refreshToken: string;
+}
+
 export type UserRole = (typeof UserRole)[keyof typeof UserRole];
 
 export const UserRole = {

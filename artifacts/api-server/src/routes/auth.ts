@@ -1,7 +1,13 @@
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
 import { db, usersTable } from "@workspace/db";
-import { LoginBody, LoginResponse, GetMeResponse } from "@workspace/api-zod";
+import {
+  LoginBody,
+  LoginResponse,
+  GetMeResponse,
+  RefreshSessionBody,
+  RefreshSessionResponse,
+} from "@workspace/api-zod";
 import { supabaseAnon, supabaseAdmin } from "../lib/supabase";
 import { requireAuth } from "../lib/auth";
 import { audit } from "../lib/audit";
@@ -37,6 +43,44 @@ router.post("/auth/login", async (req, res): Promise<void> => {
   }
   res.json(
     LoginResponse.parse({
+      accessToken: data.session.access_token,
+      refreshToken: data.session.refresh_token,
+      expiresAt: data.session.expires_at ?? 0,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        isActive: user.isActive,
+        createdAt: user.createdAt,
+      },
+    }),
+  );
+});
+
+router.post("/auth/refresh", async (req, res): Promise<void> => {
+  const parsed = RefreshSessionBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  const { data, error } = await supabaseAnon.auth.refreshSession({
+    refresh_token: parsed.data.refreshToken,
+  });
+  if (error || !data.session || !data.user) {
+    res.status(401).json({ error: error?.message ?? "Invalid refresh token" });
+    return;
+  }
+  const [user] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.supabaseUid, data.user.id));
+  if (!user || !user.isActive) {
+    res.status(401).json({ error: "User unavailable" });
+    return;
+  }
+  res.json(
+    RefreshSessionResponse.parse({
       accessToken: data.session.access_token,
       refreshToken: data.session.refresh_token,
       expiresAt: data.session.expires_at ?? 0,

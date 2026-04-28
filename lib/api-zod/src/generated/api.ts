@@ -39,6 +39,28 @@ export const LoginResponse = zod.object({
 });
 
 /**
+ * @summary Exchange a refresh token for a fresh Supabase session
+ */
+
+export const RefreshSessionBody = zod.object({
+  refreshToken: zod.string().min(1),
+});
+
+export const RefreshSessionResponse = zod.object({
+  accessToken: zod.string(),
+  refreshToken: zod.string(),
+  expiresAt: zod.number(),
+  user: zod.object({
+    id: zod.string().uuid(),
+    name: zod.string(),
+    email: zod.string().email(),
+    role: zod.enum(["superadmin", "admin", "alampatti", "tmills", "chairman"]),
+    isActive: zod.boolean(),
+    createdAt: zod.coerce.date(),
+  }),
+});
+
+/**
  * @summary Current authenticated user
  */
 export const GetMeResponse = zod.object({

@@ -42,6 +42,7 @@ import type {
   LogList,
   LoginBody,
   NotFoundResponse,
+  RefreshBody,
   Stage,
   StageActionBody,
   StageActionResponse,
@@ -233,6 +234,92 @@ export const useLogin = <
   TContext
 > => {
   return useMutation(getLoginMutationOptions(options));
+};
+
+/**
+ * @summary Exchange a refresh token for a fresh Supabase session
+ */
+export const getRefreshSessionUrl = () => {
+  return `/api/auth/refresh`;
+};
+
+export const refreshSession = async (
+  refreshBody: RefreshBody,
+  options?: RequestInit,
+): Promise<AuthSession> => {
+  return customFetch<AuthSession>(getRefreshSessionUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(refreshBody),
+  });
+};
+
+export const getRefreshSessionMutationOptions = <
+  TError = ErrorType<UnauthorizedResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof refreshSession>>,
+    TError,
+    { data: BodyType<RefreshBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof refreshSession>>,
+  TError,
+  { data: BodyType<RefreshBody> },
+  TContext
+> => {
+  const mutationKey = ["refreshSession"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof refreshSession>>,
+    { data: BodyType<RefreshBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return refreshSession(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RefreshSessionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof refreshSession>>
+>;
+export type RefreshSessionMutationBody = BodyType<RefreshBody>;
+export type RefreshSessionMutationError = ErrorType<UnauthorizedResponse>;
+
+/**
+ * @summary Exchange a refresh token for a fresh Supabase session
+ */
+export const useRefreshSession = <
+  TError = ErrorType<UnauthorizedResponse>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof refreshSession>>,
+    TError,
+    { data: BodyType<RefreshBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof refreshSession>>,
+  TError,
+  { data: BodyType<RefreshBody> },
+  TContext
+> => {
+  return useMutation(getRefreshSessionMutationOptions(options));
 };
 
 /**
