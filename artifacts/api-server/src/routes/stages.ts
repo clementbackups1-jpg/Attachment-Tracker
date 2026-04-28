@@ -40,6 +40,13 @@ import {
   signAttachmentUrl,
   uploadAttachment,
 } from "../lib/storage";
+import {
+  loadStageForRead,
+  loadAttachmentForRead,
+  canMutateStage,
+  canDeleteAttachment,
+  type Actor,
+} from "../lib/authz";
 
 const router: IRouter = Router();
 
@@ -49,6 +56,12 @@ router.get("/stages/:id", async (req, res): Promise<void> => {
   const params = GetStageParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
+    return;
+  }
+  const actor: Actor = { id: req.user!.id, role: req.user!.role };
+  const loaded = await loadStageForRead(params.data.id, actor);
+  if (!loaded) {
+    res.status(404).json({ error: "Stage not found" });
     return;
   }
   const detail = await loadStageDetail(params.data.id);
@@ -83,6 +96,16 @@ router.patch(
       updates.valuesJson = parsed.data.valuesJson;
     if (Object.keys(updates).length === 0) {
       res.status(400).json({ error: "No fields to update" });
+      return;
+    }
+    const actor: Actor = { id: req.user!.id, role: req.user!.role };
+    const loaded = await loadStageForRead(params.data.id, actor);
+    if (!loaded) {
+      res.status(404).json({ error: "Stage not found" });
+      return;
+    }
+    if (!canMutateStage(loaded.stage, loaded.bill, actor, "patch")) {
+      res.status(403).json({ error: "Forbidden" });
       return;
     }
     const [row] = await db
@@ -134,6 +157,7 @@ router.post(
       return;
     }
 
+    const actor: Actor = { id: req.user!.id, role: req.user!.role };
     const result = await db.transaction(async (tx) => {
       const [stage] = await tx
         .select()
@@ -146,6 +170,10 @@ router.post(
         .from(workOrdersTable)
         .where(eq(workOrdersTable.id, stage.workOrderId));
       if (!bill) return { notFound: true as const };
+
+      if (!canMutateStage(stage, bill, actor, action)) {
+        return { forbidden: "Forbidden" as const };
+      }
 
       const FINAL_STATES = new Set(["approved", "completed"]);
       if (FINAL_STATES.has(stage.status)) {
@@ -323,6 +351,12 @@ router.get(
       res.status(400).json({ error: params.error.message });
       return;
     }
+    const actor: Actor = { id: req.user!.id, role: req.user!.role };
+    const loaded = await loadStageForRead(params.data.id, actor);
+    if (!loaded) {
+      res.status(404).json({ error: "Stage not found" });
+      return;
+    }
     const rows = await db
       .select()
       .from(attachmentsTable)
@@ -353,14 +387,17 @@ router.post(
       res.status(400).json({ error: "Missing file" });
       return;
     }
-    const [stage] = await db
-      .select()
-      .from(stagesTable)
-      .where(eq(stagesTable.id, params.data.id));
-    if (!stage) {
+    const actor: Actor = { id: req.user!.id, role: req.user!.role };
+    const loaded = await loadStageForRead(params.data.id, actor);
+    if (!loaded) {
       res.status(404).json({ error: "Stage not found" });
       return;
     }
+    if (!canMutateStage(loaded.stage, loaded.bill, actor, "upload")) {
+      res.status(403).json({ error: "Forbidden" });
+      return;
+    }
+    const stage = loaded.stage;
     const path = attachmentPath(stage.workOrderId, stage.id, file.originalname);
     await uploadAttachment(path, file.buffer, file.mimetype);
     const [row] = await db
@@ -406,14 +443,13 @@ router.get(
       res.status(400).json({ error: query.error.message });
       return;
     }
-    const [row] = await db
-      .select()
-      .from(attachmentsTable)
-      .where(eq(attachmentsTable.id, params.data.id));
-    if (!row) {
+    const actor: Actor = { id: req.user!.id, role: req.user!.role };
+    const loaded = await loadAttachmentForRead(params.data.id, actor);
+    if (!loaded) {
       res.status(404).json({ error: "Attachment not found" });
       return;
     }
+    const row = loaded.attachment;
     const ttl = query.data.expiresIn ?? 600;
     const signedUrl = await signAttachmentUrl(row.storagePath, ttl);
     if (!signedUrl) {
@@ -437,6 +473,16 @@ router.delete(
     const params = DeleteAttachmentParams.safeParse(req.params);
     if (!params.success) {
       res.status(400).json({ error: params.error.message });
+      return;
+    }
+    const actor: Actor = { id: req.user!.id, role: req.user!.role };
+    const loaded = await loadAttachmentForRead(params.data.id, actor);
+    if (!loaded) {
+      res.status(404).json({ error: "Attachment not found" });
+      return;
+    }
+    if (!canDeleteAttachment(loaded.bill, actor)) {
+      res.status(403).json({ error: "Forbidden" });
       return;
     }
     const [row] = await db

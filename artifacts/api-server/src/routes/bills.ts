@@ -22,6 +22,7 @@ import {
   encodeCursor,
   decodeCursor,
 } from "../lib/bill-helpers";
+import { billScopeSql, loadBillForRead, type Actor } from "../lib/authz";
 
 const router: IRouter = Router();
 
@@ -38,6 +39,9 @@ router.get("/bills", async (req, res): Promise<void> => {
   const lim = limit ?? 25;
 
   const conditions: SQL[] = [];
+  const actor: Actor = { id: req.user!.id, role: req.user!.role };
+  const scope = billScopeSql(actor);
+  if (scope) conditions.push(scope);
   if (status) conditions.push(eq(workOrdersTable.status, status));
   if (search) {
     const term = `%${search}%`;
@@ -195,6 +199,12 @@ router.get("/bills/:id", async (req, res): Promise<void> => {
   const params = GetBillParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
+    return;
+  }
+  const actor: Actor = { id: req.user!.id, role: req.user!.role };
+  const bill = await loadBillForRead(params.data.id, actor);
+  if (!bill) {
+    res.status(404).json({ error: "Bill not found" });
     return;
   }
   const detail = await buildBillDetail(params.data.id);
