@@ -3,34 +3,1049 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: TMills textile bill and workflow management API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: auth
+    description: Authentication and current user
+  - name: users
+    description: User administration
+  - name: vendors
+    description: Vendor master data
+  - name: stage-master
+    description: Stage master, fields, and vendor mapping
+  - name: bills
+    description: Work orders (bills) and their stages
+  - name: stages
+    description: Stage instance operations
+  - name: attachments
+    description: File attachments on stages
+  - name: analytics
+    description: Aggregated analytics for dashboards
+  - name: logs
+    description: Audit logs
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
           content:
             application/json:
+              schema: { $ref: "#/components/schemas/HealthStatus" }
+
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Email/password login via Supabase
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginBody" }
+      responses:
+        "200":
+          description: Authenticated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthSession" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: Current authenticated user
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /users:
+    get:
+      operationId: listUsers
+      tags: [users]
+      summary: List users (superadmin only)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Users
+          content:
+            application/json:
               schema:
-                $ref: "#/components/schemas/HealthStatus"
+                type: array
+                items: { $ref: "#/components/schemas/User" }
+    post:
+      operationId: createUser
+      tags: [users]
+      summary: Create a new user (superadmin only)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateUserBody" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /users/{id}:
+    patch:
+      operationId: updateUser
+      tags: [users]
+      summary: Update a user (superadmin only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/UuidIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateUserBody" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deactivateUser
+      tags: [users]
+      summary: Deactivate a user (soft-delete, superadmin only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/UuidIdPath"
+      responses:
+        "204": { description: Deactivated }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /vendors:
+    get:
+      operationId: listVendors
+      tags: [vendors]
+      summary: List all vendors
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Vendors
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Vendor" }
+    post:
+      operationId: createVendor
+      tags: [vendors]
+      summary: Create a vendor (admin/superadmin)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateVendorBody" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Vendor" }
+
+  /vendors/{id}:
+    patch:
+      operationId: updateVendor
+      tags: [vendors]
+      summary: Update a vendor
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateVendorBody" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Vendor" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteVendor
+      tags: [vendors]
+      summary: Delete (deactivate) a vendor
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      responses:
+        "204": { description: Deactivated }
+
+  /stages-master:
+    get:
+      operationId: listStageMaster
+      tags: [stage-master]
+      summary: List all stage masters in default order
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Stage masters
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StageMaster" }
+
+  /stages-master/{id}/fields:
+    get:
+      operationId: listStageFields
+      tags: [stage-master]
+      summary: List dynamic fields for a stage master
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      responses:
+        "200":
+          description: Stage fields
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StageField" }
+    post:
+      operationId: addStageField
+      tags: [stage-master]
+      summary: Add a dynamic field to a stage master
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateStageFieldBody" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StageField" }
+
+  /stage-fields/{id}:
+    patch:
+      operationId: updateStageField
+      tags: [stage-master]
+      summary: Update a stage field
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateStageFieldBody" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StageField" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteStageField
+      tags: [stage-master]
+      summary: Delete a stage field
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      responses:
+        "204": { description: Deleted }
+
+  /stages-master/{id}/vendors:
+    get:
+      operationId: listStageVendors
+      tags: [stage-master]
+      summary: List vendors mapped to a stage master
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      responses:
+        "200":
+          description: Stage vendors
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StageVendor" }
+    post:
+      operationId: addStageVendor
+      tags: [stage-master]
+      summary: Map a vendor to a stage master
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateStageVendorBody" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StageVendor" }
+
+  /stage-vendors/{id}:
+    patch:
+      operationId: updateStageVendor
+      tags: [stage-master]
+      summary: Update stage-vendor mapping (e.g. toggle active)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateStageVendorBody" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StageVendor" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteStageVendor
+      tags: [stage-master]
+      summary: Remove a stage-vendor mapping
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      responses:
+        "204": { description: Deleted }
+
+  /bills:
+    get:
+      operationId: listBills
+      tags: [bills]
+      summary: List work orders with cursor pagination
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+        - in: query
+          name: cursor
+          schema: { type: string }
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [draft, in_progress, completed, cancelled]
+        - in: query
+          name: stageMasterId
+          schema: { type: integer }
+        - in: query
+          name: vendorId
+          schema: { type: integer }
+        - in: query
+          name: search
+          schema: { type: string }
+      responses:
+        "200":
+          description: Bill list
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillList" }
+    post:
+      operationId: createBill
+      tags: [bills]
+      summary: Create a new work order (initialises the first stage)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateBillBody" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillDetail" }
+
+  /bills/{id}:
+    get:
+      operationId: getBill
+      tags: [bills]
+      summary: Get a bill with all stages
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      responses:
+        "200":
+          description: Bill detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /stages/{id}:
+    get:
+      operationId: getStage
+      tags: [stages]
+      summary: Get a stage with its fields and approvals
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      responses:
+        "200":
+          description: Stage detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StageDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateStage
+      tags: [stages]
+      summary: Update stage values (Alampatti edits or re-edits after return)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateStageBody" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Stage" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /stages/{id}/action:
+    post:
+      operationId: actStage
+      tags: [stages]
+      summary: Act on a stage (TMills approve / return / suggest, or Alampatti submit)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StageActionBody" }
+      responses:
+        "200":
+          description: New stage state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StageActionResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /stages/{id}/attachments:
+    get:
+      operationId: listStageAttachments
+      tags: [attachments]
+      summary: List attachments for a stage with signed URLs
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      responses:
+        "200":
+          description: Attachments
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Attachment" }
+    post:
+      operationId: uploadStageAttachment
+      tags: [attachments]
+      summary: Upload a file attachment to a stage
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+              required: [file]
+      responses:
+        "201":
+          description: Uploaded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Attachment" }
+
+  /attachments/{id}:
+    delete:
+      operationId: deleteAttachment
+      tags: [attachments]
+      summary: Delete an attachment (and its file)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IntIdPath"
+      responses:
+        "204": { description: Deleted }
+
+  /analytics/summary:
+    get:
+      operationId: analyticsSummary
+      tags: [analytics]
+      summary: Cumulative bill/value/quantity totals
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnalyticsSummary" }
+
+  /analytics/timeseries:
+    get:
+      operationId: analyticsTimeseries
+      tags: [analytics]
+      summary: Bill counts and totals bucketed by week or month
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: bucket
+          schema: { type: string, enum: [week, month], default: month }
+      responses:
+        "200":
+          description: Timeseries
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TimeseriesPoint" }
+
+  /analytics/vendors:
+    get:
+      operationId: analyticsVendors
+      tags: [analytics]
+      summary: Bill totals grouped by current vendor
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Per-vendor analytics
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/VendorAnalytics" }
+
+  /analytics/stages:
+    get:
+      operationId: analyticsStages
+      tags: [analytics]
+      summary: Bill totals grouped by stage master
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Per-stage analytics
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StageAnalytics" }
+
+  /analytics/recent-activity:
+    get:
+      operationId: analyticsRecentActivity
+      tags: [analytics]
+      summary: Recent activity feed
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: Recent activity
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ActivityItem" }
+
+  /logs:
+    get:
+      operationId: listLogs
+      tags: [logs]
+      summary: Audit log (superadmin only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - in: query
+          name: cursor
+          schema: { type: string }
+      responses:
+        "200":
+          description: Logs
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogList" }
+
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    IntIdPath:
+      in: path
+      name: id
+      required: true
+      schema: { type: integer, minimum: 1 }
+    UuidIdPath:
+      in: path
+      name: id
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
   schemas:
     HealthStatus:
       type: object
       properties:
-        status:
-          type: string
-      required:
-        - status
+        status: { type: string }
+      required: [status]
 
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+      required: [error]
+
+    LoginBody:
+      type: object
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 6 }
+      required: [email, password]
+
+    AuthSession:
+      type: object
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        expiresAt: { type: integer }
+        user: { $ref: "#/components/schemas/User" }
+      required: [accessToken, refreshToken, expiresAt, user]
+
+    UserRole:
+      type: string
+      enum: [superadmin, admin, alampatti, tmills, chairman]
+
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { $ref: "#/components/schemas/UserRole" }
+        isActive: { type: boolean }
+        createdAt: { type: string, format: date-time }
+      required: [id, name, email, role, isActive, createdAt]
+
+    CreateUserBody:
+      type: object
+      properties:
+        name: { type: string, minLength: 1 }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 6 }
+        role: { $ref: "#/components/schemas/UserRole" }
+      required: [name, email, password, role]
+
+    UpdateUserBody:
+      type: object
+      properties:
+        name: { type: string }
+        role: { $ref: "#/components/schemas/UserRole" }
+        isActive: { type: boolean }
+
+    Vendor:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        contact: { type: ["string", "null"] }
+        gstNo: { type: ["string", "null"] }
+        address: { type: ["string", "null"] }
+        isActive: { type: boolean }
+        createdAt: { type: string, format: date-time }
+      required: [id, name, isActive, createdAt]
+
+    CreateVendorBody:
+      type: object
+      properties:
+        name: { type: string, minLength: 1 }
+        contact: { type: ["string", "null"] }
+        gstNo: { type: ["string", "null"] }
+        address: { type: ["string", "null"] }
+      required: [name]
+
+    UpdateVendorBody:
+      type: object
+      properties:
+        name: { type: string }
+        contact: { type: ["string", "null"] }
+        gstNo: { type: ["string", "null"] }
+        address: { type: ["string", "null"] }
+        isActive: { type: boolean }
+
+    StageMaster:
+      type: object
+      properties:
+        id: { type: integer }
+        code: { type: string }
+        name: { type: string }
+        defaultOrder: { type: integer }
+        isActive: { type: boolean }
+      required: [id, code, name, defaultOrder, isActive]
+
+    FieldType:
+      type: string
+      enum: [text, number, date, select, multiselect, textarea, boolean]
+
+    StageField:
+      type: object
+      properties:
+        id: { type: integer }
+        stageMasterId: { type: integer }
+        fieldName: { type: string }
+        fieldLabel: { type: string }
+        fieldType: { $ref: "#/components/schemas/FieldType" }
+        isRequired: { type: boolean }
+        options:
+          type: ["array", "null"]
+          items: { type: string }
+        displayOrder: { type: integer }
+      required: [id, stageMasterId, fieldName, fieldLabel, fieldType, isRequired, displayOrder]
+
+    CreateStageFieldBody:
+      type: object
+      properties:
+        fieldName: { type: string, minLength: 1 }
+        fieldLabel: { type: string, minLength: 1 }
+        fieldType: { $ref: "#/components/schemas/FieldType" }
+        isRequired: { type: boolean }
+        options:
+          type: ["array", "null"]
+          items: { type: string }
+        displayOrder: { type: integer }
+      required: [fieldName, fieldLabel, fieldType]
+
+    UpdateStageFieldBody:
+      type: object
+      properties:
+        fieldLabel: { type: string }
+        fieldType: { $ref: "#/components/schemas/FieldType" }
+        isRequired: { type: boolean }
+        options:
+          type: ["array", "null"]
+          items: { type: string }
+        displayOrder: { type: integer }
+
+    StageVendor:
+      type: object
+      properties:
+        id: { type: integer }
+        stageMasterId: { type: integer }
+        vendorId: { type: integer }
+        vendorName: { type: string }
+        isActive: { type: boolean }
+      required: [id, stageMasterId, vendorId, vendorName, isActive]
+
+    CreateStageVendorBody:
+      type: object
+      properties:
+        vendorId: { type: integer }
+      required: [vendorId]
+
+    UpdateStageVendorBody:
+      type: object
+      properties:
+        isActive: { type: boolean }
+      required: [isActive]
+
+    WorkOrderStatus:
+      type: string
+      enum: [draft, in_progress, completed, cancelled]
+
+    StageStatus:
+      type: string
+      enum: [pending, in_progress, submitted, approved, returned, suggested, completed]
+
+    BillSummary:
+      type: object
+      properties:
+        id: { type: integer }
+        billNumber: { type: string }
+        materialType: { type: string }
+        totalQuantity: { type: ["string", "null"] }
+        totalEstimate: { type: ["string", "null"] }
+        status: { $ref: "#/components/schemas/WorkOrderStatus" }
+        currentStageOrder: { type: integer }
+        currentStageName: { type: ["string", "null"] }
+        currentVendorName: { type: ["string", "null"] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      required: [id, billNumber, materialType, status, currentStageOrder, createdAt, updatedAt]
+
+    BillList:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/BillSummary" }
+        nextCursor: { type: ["string", "null"] }
+      required: [items]
+
+    Stage:
+      type: object
+      properties:
+        id: { type: integer }
+        workOrderId: { type: integer }
+        stageMasterId: { type: integer }
+        stageOrder: { type: integer }
+        assignedVendorId: { type: ["integer", "null"] }
+        currentVendorId: { type: ["integer", "null"] }
+        quantity: { type: ["string", "null"] }
+        amount: { type: ["string", "null"] }
+        status: { $ref: "#/components/schemas/StageStatus" }
+        valuesJson:
+          type: object
+          additionalProperties: true
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        closedAt: { type: ["string", "null"], format: date-time }
+      required: [id, workOrderId, stageMasterId, stageOrder, status, valuesJson, createdAt, updatedAt]
+
+    Approval:
+      type: object
+      properties:
+        id: { type: integer }
+        stageId: { type: integer }
+        actorId: { type: string, format: uuid }
+        actorName: { type: ["string", "null"] }
+        action: { type: string, enum: [approve, return, suggest, submit] }
+        comments: { type: ["string", "null"] }
+        createdAt: { type: string, format: date-time }
+      required: [id, stageId, actorId, action, createdAt]
+
+    Attachment:
+      type: object
+      properties:
+        id: { type: integer }
+        stageId: { type: integer }
+        fileName: { type: string }
+        storagePath: { type: string }
+        mimeType: { type: ["string", "null"] }
+        fileSize: { type: ["integer", "null"] }
+        signedUrl: { type: ["string", "null"] }
+        uploadedBy: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+      required: [id, stageId, fileName, storagePath, uploadedBy, createdAt]
+
+    StageDetail:
+      allOf:
+        - $ref: "#/components/schemas/Stage"
+        - type: object
+          properties:
+            stageMaster: { $ref: "#/components/schemas/StageMaster" }
+            fields:
+              type: array
+              items: { $ref: "#/components/schemas/StageField" }
+            approvals:
+              type: array
+              items: { $ref: "#/components/schemas/Approval" }
+            attachments:
+              type: array
+              items: { $ref: "#/components/schemas/Attachment" }
+            assignedVendor:
+              anyOf:
+                - { $ref: "#/components/schemas/Vendor" }
+                - { type: "null" }
+            currentVendor:
+              anyOf:
+                - { $ref: "#/components/schemas/Vendor" }
+                - { type: "null" }
+          required: [stageMaster, fields, approvals, attachments]
+
+    BillDetail:
+      type: object
+      properties:
+        id: { type: integer }
+        billNumber: { type: string }
+        materialType: { type: string }
+        totalQuantity: { type: ["string", "null"] }
+        totalEstimate: { type: ["string", "null"] }
+        notes: { type: ["string", "null"] }
+        status: { $ref: "#/components/schemas/WorkOrderStatus" }
+        currentStageOrder: { type: integer }
+        createdBy: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        closedAt: { type: ["string", "null"], format: date-time }
+        stages:
+          type: array
+          items: { $ref: "#/components/schemas/StageDetail" }
+      required: [id, billNumber, materialType, status, currentStageOrder, createdBy, createdAt, updatedAt, stages]
+
+    CreateBillBody:
+      type: object
+      properties:
+        billNumber: { type: string, minLength: 1 }
+        materialType: { type: string, minLength: 1 }
+        totalQuantity: { type: ["string", "null"] }
+        totalEstimate: { type: ["string", "null"] }
+        notes: { type: ["string", "null"] }
+        firstStageVendorId: { type: integer }
+      required: [billNumber, materialType, firstStageVendorId]
+
+    UpdateStageBody:
+      type: object
+      properties:
+        quantity: { type: ["string", "null"] }
+        amount: { type: ["string", "null"] }
+        currentVendorId: { type: ["integer", "null"] }
+        valuesJson:
+          type: object
+          additionalProperties: true
+
+    StageActionBody:
+      type: object
+      properties:
+        action: { type: string, enum: [approve, return, suggest, submit] }
+        comments: { type: ["string", "null"] }
+        suggestedVendorId: { type: ["integer", "null"] }
+        nextVendorId: { type: ["integer", "null"] }
+      required: [action]
+
+    StageActionResponse:
+      type: object
+      properties:
+        stage: { $ref: "#/components/schemas/Stage" }
+        nextStage:
+          anyOf:
+            - { $ref: "#/components/schemas/Stage" }
+            - { type: "null" }
+        bill: { $ref: "#/components/schemas/BillSummary" }
+      required: [stage, bill]
+
+    AnalyticsSummary:
+      type: object
+      properties:
+        totalBills: { type: integer }
+        activeBills: { type: integer }
+        completedBills: { type: integer }
+        totalEstimate: { type: string }
+        totalQuantity: { type: string }
+      required: [totalBills, activeBills, completedBills, totalEstimate, totalQuantity]
+
+    TimeseriesPoint:
+      type: object
+      properties:
+        bucket: { type: string }
+        bills: { type: integer }
+        totalEstimate: { type: string }
+        totalQuantity: { type: string }
+      required: [bucket, bills, totalEstimate, totalQuantity]
+
+    VendorAnalytics:
+      type: object
+      properties:
+        vendorId: { type: integer }
+        vendorName: { type: string }
+        bills: { type: integer }
+        totalEstimate: { type: string }
+        totalQuantity: { type: string }
+      required: [vendorId, vendorName, bills, totalEstimate, totalQuantity]
+
+    StageAnalytics:
+      type: object
+      properties:
+        stageMasterId: { type: integer }
+        stageName: { type: string }
+        bills: { type: integer }
+        totalEstimate: { type: string }
+        totalQuantity: { type: string }
+      required: [stageMasterId, stageName, bills, totalEstimate, totalQuantity]
+
+    ActivityItem:
+      type: object
+      properties:
+        id: { type: integer }
+        actorName: { type: ["string", "null"] }
+        action: { type: string }
+        entity: { type: string }
+        entityId: { type: ["string", "null"] }
+        workOrderId: { type: ["integer", "null"] }
+        billNumber: { type: ["string", "null"] }
+        stageId: { type: ["integer", "null"] }
+        metadata:
+          type: object
+          additionalProperties: true
+        createdAt: { type: string, format: date-time }
+      required: [id, action, entity, metadata, createdAt]
+
+    LogList:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ActivityItem" }
+        nextCursor: { type: ["string", "null"] }
+      required: [items]

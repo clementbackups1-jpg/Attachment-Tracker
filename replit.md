@@ -23,5 +23,20 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from OpenAPI spec
 - `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
 - `pnpm --filter @workspace/api-server run dev` — run API server locally
+- `pnpm --filter @workspace/api-server run seed` — seed TMills stages, vendors, fields, demo users
+- `pnpm --filter @workspace/api-server run enable-rls` — enable RLS on all tables (one-shot)
 
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.
+
+## TMills Backend (artifacts/api-server)
+
+Multi-stage textile bill workflow: Dyeing → Washing → Quilting. Backed by external Supabase project `TMillsV2`.
+
+- **Database**: 10 Drizzle tables — users, vendors, stage_master, stage_fields, stage_vendors, work_orders, stages, approvals, attachments, logs. GIN index on `stages.values_json`, unique `(work_order_id, stage_order)`, btree on status/vendor/created_at.
+- **Auth**: Supabase Auth. JWTs verified with JWKS (ES256) plus HS256 fallback, with issuer + audience checks. `requireAuth` middleware loads the linked `users` row and attaches `req.user` and `req.supabaseUid`. `requireRole(...roles)` for role gating.
+- **Storage**: Private bucket `tmills-attachments`, path `work_order/{id}/stage/{id}/{ts}_{file}`. Server-side upload via service role; clients receive short-TTL signed URLs.
+- **Routes** (all under `/api`): `/auth/login`, `/auth/me`; `/users` (superadmin); `/vendors` (admin); `/stages-master` + nested `/fields` and `/vendors`; `/bills` list/create/detail with cursor pagination; `/stages/:id` patch + `/stages/:id/action` (submit/return/suggest/approve); `/stages/:id/attachments` + `/attachments/:id`; `/analytics/{summary,timeseries,vendors,stages,recent-activity}`; `/logs`.
+- **Workflow integrity**: stage actions enforce legal transitions (no replay on `approved/completed`), require `nextVendorId` on approve into a next stage, and validate vendors against active `stage_vendors` mappings.
+- **Audit**: every mutating endpoint writes to `logs` via `audit()`.
+- **OpenAPI**: source of truth at `lib/api-spec/openapi.yaml`; orval generates `@workspace/api-zod` (server-side validation) and `@workspace/api-client-react` (frontend hooks).
+- **Demo users** (password `TMills@2026`): `superadmin@tmills.local`, `alampatti@tmills.local`, `tmills@tmills.local`, `chairman@tmills.local`.
